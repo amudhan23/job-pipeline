@@ -327,3 +327,19 @@ textarea { width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(
 .odds.low { background: #eee; color: #666; }
 
 button.small { padding: 3px 10px; font-size: 13px; }
+
+/* ── Live strip: what a run is doing right now ───────────────── */
+#livebar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(760px, 94vw);
+  background: var(--ink); color: #fff; border-radius: var(--radius); padding: 10px 14px; z-index: 9;
+  box-shadow: 0 8px 24px rgba(0,0,0,.25); font-size: 14px; }
+#livebar .lb-top { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+#livebar .lb-label { font-weight: 700; }
+#livebar .lb-phase { flex: 1; }
+#livebar .lb-phase::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: #7ee081; margin-right: 8px; animation: lb-blink 1.2s infinite; }
+@keyframes lb-blink { 50% { opacity: .3; } }
+#livebar .lb-lines { margin: 6px 0 0; padding: 0; list-style: none; color: #cbd3df; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+#livebar .lb-lines li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#livebar a { color: #9fc6ff; }
+#livebar .lb-close { background: none; border: 0; color: #cbd3df; cursor: pointer; font-size: 16px; padding: 0 4px; }
+@media (prefers-reduced-motion: reduce) { #livebar .lb-phase::before { animation: none; } }

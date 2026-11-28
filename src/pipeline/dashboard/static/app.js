@@ -1538,3 +1538,24 @@ window.addEventListener("hashchange", route);
 route();
 refreshCounts();
 setInterval(refreshCounts, 30000);
+
+/* ── Live strip: what a run is doing right now, on every page ── */
+
+let liveHidden = "";
+async function liveStrip() {
+  const bar = $("#livebar");
+  if (!bar) return;
+  let w = [];
+  try { w = (await api("/api/working")).working || []; } catch { return; }
+  const run = w[0];
+  if (!run || liveHidden === run.id) { bar.hidden = true; return; }
+  const mins = run.started ? Math.max(0, Math.round((Date.now() - new Date(run.started)) / 60000)) : 0;
+  bar.hidden = false;
+  bar.innerHTML = `<div class="lb-top"><span class="lb-label">${esc(run.label)}</span>
+      <span class="lb-phase">${esc(run.phase)}${mins ? ` · ${mins} min` : ""}</span>
+      <a href="#/auto">Full log</a><button class="lb-close" title="Hide for this run">×</button></div>
+    ${run.lines.length ? `<ul class="lb-lines">${run.lines.map(l => `<li>${esc(l)}</li>`).join("")}</ul>` : ""}`;
+  $(".lb-close", bar).onclick = () => { liveHidden = run.id; bar.hidden = true; };
+}
+liveStrip();
+setInterval(liveStrip, 3000);

@@ -167,6 +167,8 @@ class ApiMixin:
         q = {k: v[0] for k, v in query.items()}
         if path == "/api/feed":
             return self._feed(q), 200
+        if path == "/api/working":
+            return {"working": self._working()}, 200
         if path == "/api/attention":
             return self._attention(), 200
         if path == "/api/applications":
@@ -381,9 +383,8 @@ class ApiMixin:
                 "working": self._working()}
 
     def _working(self) -> list[dict]:
-        """Fills in progress, with the step they are on, read from the run
-        log: a fill is a fit check, then a resume written for the job (two or
-        three minutes), then the form."""
+        """Fills in progress, with the step they are on and the last few
+        notable lines, read from the run log."""
         from pipeline import autoapply
         runner = autoapply.Runner(self._pdir())
         out = []
@@ -391,19 +392,32 @@ class ApiMixin:
             if meta.get("status") != "running":
                 continue
             text, _ = runner.log(meta["id"], 0)
-            tail = text[-6000:]
-            if "📎 resume attached" in tail or "filled" in tail.split("tailored resume")[-1]:
-                phase = "filling the form"
-            elif "tailored resume" in tail:
-                phase = "filling the form"
-            elif "fit check" in tail:
-                phase = "writing the resume for this job (2-3 minutes)"
-            else:
-                phase = "checking fit"
-            if "needs you" in tail or "Your turn" in tail:
-                phase = "waiting for you in the browser" if "Your turn" in tail else "done, saving"
+            tail = text[-8000:]
+            handoff = "--handoff" in (meta.get("args") or [])
+            phase = "starting"
+            marks = [("✗", "stopped: see the log"), ("couldn't attach", "the tailored resume didn't attach — use Replace"),
+                     ("attached the tailored resume", "tailored resume attached — you can submit"),
+                     ("tailored resume failed", "tailored resume failed — the saved one stays"),
+                     ("Your turn", "waiting for you in the browser; the tailored resume is being written and will be attached"
+                                   if handoff else "waiting for you in the browser"),
+                     ("needs you", "done, saving"), ("📄 tailored resume", "filling the form"),
+                     ("writing a resume for this job in the background", "opening the browser and filling the form"),
+                     ("fit check", "writing the resume for this job (2-3 minutes)")]
+            best = -1
+            heads = list(re.finditer(r"(?m)^\S.* — .*\(\d+\)\s*$", tail))      # "Company — Title  (score)"
+            if heads:
+                best, phase = heads[-1].start(), "checking fit"
+            for needle, label in marks:
+                i = tail.rfind(needle)
+                if i > best:
+                    best, phase = i, label
+            if handoff and phase == "waiting for you in the browser; the tailored resume is being written and will be attached" \
+                    and "tailored resume ready" in tail:
+                phase = "attaching the tailored resume"
+            notable = [ln.strip() for ln in tail.splitlines()
+                       if ln.strip() and any(k in ln for k in ("✓", "!", "✗", "📄", "→", "resume", "fit", "filled", "needs you"))]
             out.append({"id": meta["id"], "label": meta.get("label", ""), "phase": phase,
-                        "started": meta.get("started_at", "")})
+                        "started": meta.get("started_at", ""), "lines": notable[-4:], "handoff": handoff})
         return out
 
     def _today(self, items: list, reach: dict) -> dict:

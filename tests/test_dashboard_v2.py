@@ -1,5 +1,6 @@
 """New dashboard API, remote-mode auth, auto-apply picking, background runs, handoff."""
 
+import os
 import json
 import shutil
 import threading
@@ -342,3 +343,26 @@ def test_late_resume_is_swapped_even_when_the_site_rebuilt_the_upload(tmp_path):
         assert page.evaluate("() => document.getElementById('auto').files.length") == 0   # autofill box untouched
         browser.close()
     assert "attached" in report.submit_note
+
+
+def test_live_strip_reads_the_handoff_phases_from_the_log(server):
+    """What the strip says follows the run log: browser open and waiting,
+    then the tailored resume attached (or not)."""
+    base, _, pdir = server
+    runs = pdir / "runs"
+    runs.mkdir(parents=True)
+    meta = {"id": "20261128-130000", "label": "Open and finish: Clera", "args": ["apply", "--handoff"],
+            "pid": os.getpid(), "status": "running", "started_at": "2026-11-28T13:00:00"}
+    (runs / "20261128-130000.json").write_text(json.dumps(meta))
+    log = runs / "20261128-130000.log"
+    log.write_text("Clera — Platform Engineer  (68)\n  writing a resume for this job in the background (about three minutes)\n")
+    w = get(f"{base}/api/working")["working"]
+    assert w[0]["phase"].startswith("opening the browser") and w[0]["handoff"]
+    log.write_text(log.read_text() + "  → Your turn: finish the form in the browser and press Submit there.\n")
+    assert "being written" in get(f"{base}/api/working")["working"][0]["phase"]
+    log.write_text(log.read_text() + "  📄 tailored resume ready: /x/amudhanMuthaiah_Clera.pdf\n"
+                   "  ✓ attached the tailored resume amudhanMuthaiah_Clera.pdf to the open form — you can submit\n")
+    w = get(f"{base}/api/working")["working"][0]
+    assert w["phase"].startswith("tailored resume attached") and any("✓ attached" in l for l in w["lines"])
+    log.write_text(log.read_text() + "  ! couldn't attach the tailored resume (the site didn't take the file) — attach it yourself\n")
+    assert "Replace" in get(f"{base}/api/working")["working"][0]["phase"]
