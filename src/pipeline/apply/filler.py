@@ -923,8 +923,24 @@ _READ_VALUES_JS = "(items) => {\n" + _HELPERS_JS + r"""
 """
 
 
+def swap_resume(page, report: FillReport, fields: list[dict], pdf: Path) -> bool:
+    """Put a resume that finished late into the form's resume field."""
+    for f in fields:
+        if f.get("kind") != "file" or not re.search(r"resume|cv", f.get("label", ""), re.I):
+            continue
+        try:
+            page.locator(f'[data-jp="{f["id"]}"]').set_input_files(str(pdf))
+        except Exception:
+            continue
+        for x in report.filled:
+            if x.kind == "file":
+                x.value = pdf.name
+        return True
+    return False
+
+
 def wait_for_you(page, report: FillReport, fields: list[dict], out_dir: Path,
-                 timeout_s: int = 1800) -> None:
+                 timeout_s: int = 1800, late_resume: Callable[[], Path | None] | None = None) -> None:
     """Handoff: the form is filled as far as the bot can go. You finish it in
     the open browser and press Submit yourself. Meanwhile this watches the
     questions you're answering (so they can be saved for next time) and the
@@ -947,6 +963,12 @@ def wait_for_you(page, report: FillReport, fields: list[dict], out_dir: Path,
     while time.monotonic() < deadline:
         try:
             page.wait_for_timeout(1000)
+            if late_resume:
+                pdf = late_resume()
+                if pdf:
+                    late_resume = None
+                    if swap_resume(page, report, fields, pdf):
+                        report.submit_note = f"tailored resume {pdf.name} attached while you were filling"
             if items:
                 try:
                     report.captured.update(page.evaluate(_READ_VALUES_JS, items) or {})
@@ -988,7 +1010,8 @@ def practice_apply(job: dict[str, Any], details: dict[str, str], resume_path: Pa
                    ask_human: Callable[[str], bool] | None = None,
                    writer: Callable[..., Any] | None = None,
                    handoff_s: int | None = None,
-                   get_code: Callable[[str], str | None] | None = None) -> FillReport:
+                   get_code: Callable[[str], str | None] | None = None,
+                   late_resume: Callable[[], Path | None] | None = None) -> FillReport:
     """Open the application, fill it, screenshot it.
 
     Submits only if on_filled(report) — called while the filled form is
@@ -1050,7 +1073,7 @@ def practice_apply(job: dict[str, Any], details: dict[str, str], resume_path: Pa
             if handoff_s and not report.error:
                 if on_filled:
                     on_filled(report)            # prints what's filled / what needs you
-                wait_for_you(page, report, fields, out_dir, handoff_s)
+                wait_for_you(page, report, fields, out_dir, handoff_s, late_resume=late_resume)
             elif on_filled and not report.error and on_filled(report):
                 missing = recheck(page, fields)
                 if missing:

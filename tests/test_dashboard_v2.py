@@ -261,10 +261,38 @@ def test_handoff_captures_your_answers_and_sees_confirmation(tmp_path):
             document.getElementById('em').value = 'me@example.com';
             setTimeout(() => document.getElementById('f').requestSubmit(), 1500);
         }, 500)""")
-        wait_for_you(page, report, fields, tmp_path, timeout_s=20)
+        late = tmp_path / "amudhanMuthaiah_Acme.pdf"
+        late.write_bytes(b"%PDF-1.4 tailored")
+        ticks = {"n": 0}
+
+        def late_resume():                       # the tailored resume lands after the first second
+            ticks["n"] += 1
+            return late if ticks["n"] == 1 else None
+        wait_for_you(page, report, fields, tmp_path, timeout_s=20, late_resume=late_resume)
         browser.close()
     assert report.submitted and "confirmed" in report.submit_note
     assert report.captured == {"Email*": "me@example.com"}
+    assert any(f.kind == "file" and f.value == late.name for f in report.filled)   # swapped in
+
+
+def test_a_new_handoff_replaces_one_still_waiting(server, monkeypatch):
+    base, _, _ = server
+    from pipeline import autoapply
+    stopped = []
+
+    class Busy(FakeRunner):
+        def __init__(self, pdir=None):
+            super().__init__()
+        def list(self, limit=20):
+            return [{"id": "old", "status": "running", "args": ["apply", "--handoff"]},
+                    {"id": "sub", "status": "running", "args": ["apply", "--submit"]}]
+        def stop(self, run_id):
+            stopped.append(run_id)
+            return True
+    monkeypatch.setattr(autoapply, "Runner", Busy)
+    monkeypatch.setattr("pipeline.dashboard.routes.can_open_browser", lambda: True)
+    got = post(f"{base}/api/apply/run", {"job_ids": ["gh-acme-2"], "mode": "handoff"})
+    assert got["label"] == "Open & finish" and stopped == ["old"]       # the submit run is left alone
 
 
 def test_scorecard_counts_status_changes_by_source(server):

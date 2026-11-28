@@ -555,7 +555,13 @@ class ApiMixin:
                                             headed=headed, trust_ai=bool(data.get("trust_ai")),
                                             fit=bool(data.get("fit", True)), tailor=bool(data.get("tailor", True)))
                 label = data.get("label") or {"practice": "Fill", "submit": "Submit", "handoff": "Open & finish"}[mode]
-                meta = autoapply.Runner(pdir).start(args, str(label)[:120])
+                runner = autoapply.Runner(pdir)
+                if mode == "handoff":
+                    # An earlier "Open and finish" still waiting for you is in the way: you moved on
+                    for old in runner.list(limit=5):
+                        if old.get("status") == "running" and "--handoff" in (old.get("args") or []):
+                            runner.stop(old["id"])
+                meta = runner.start(args, str(label)[:120])
             except (ValueError, RuntimeError) as e:
                 return {"error": str(e)}, 409 if isinstance(e, RuntimeError) else 400
             return meta, 200

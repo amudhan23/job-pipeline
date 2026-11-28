@@ -28,7 +28,7 @@ async function api(path, body) {
 function toast(msg, isError = false) {
   const t = document.createElement("div");
   t.className = "toast" + (isError ? " err" : "");
-  t.textContent = msg;
+  t.textContent = msg || (isError ? "Something went wrong — check the run under Auto-apply." : "Done.");
   document.body.appendChild(t);
   setTimeout(() => t.remove(), isError ? 7000 : 4500);
 }
@@ -78,7 +78,7 @@ async function runApply(jobIds, mode, label) {
     await api("/api/apply/run", { job_ids: jobIds, mode, label });
     toast({
       practice: "Started: fit check, then a resume written for this job, then the form. Three to five minutes; watch it under Needs you.",
-      handoff: "A browser is opening with the form filled in. Finish it there and press Submit.",
+      handoff: "A browser is opening with the form filled in. A resume for this job is written meanwhile and attached when ready (about three minutes) — then press Submit.",
       submit: "Submitting in the background. Watch it under Auto-apply.",
     }[mode]);
     refreshCounts();

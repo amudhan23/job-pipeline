@@ -902,7 +902,8 @@ def apply(job_id: tuple[str, ...], top: int, min_score: float, headed: bool, sub
         shown = {"done": False}
 
         # 1. AI fit check: a dealbreaker in the JD → skip, and don't offer it again
-        if use_fit:
+        # (not for a handoff: you picked this job, and you're waiting for the browser)
+        if use_fit and not handoff:
             from pipeline.ai.fitcheck import ensure_checked
             fit = ensure_checked(job, tracker, details, resume_text)
             if fit and fit["verdict"] == "skip":
@@ -916,9 +917,35 @@ def apply(job_id: tuple[str, ...], top: int, min_score: float, headed: bool, sub
                 console.print(f"  [green]✓ fit check:[/green] [dim]{fit['summary'][:200]}[/dim]")
         filled_count += 1
 
-        # 2. This job's resume
+        # 2. This job's resume. For a handoff the browser opens now with your
+        # saved resume and the tailored one is written meanwhile and swapped in.
         upload = resume
-        if use_tailor:
+        late_resume = None
+        if use_tailor and handoff:
+            import threading
+            from pipeline.resume.tailor import tailored_resume
+            box: dict = {}
+
+            def build(job=job, folder=folder, box=box):
+                try:
+                    box["pdf"], box["note"] = tailored_resume(job, config, details, folder, use_ai=use_ai,
+                                                              rewrite=autoapply_settings.get("craft", True))
+                except Exception as e:                       # noqa: BLE001
+                    box["pdf"], box["note"] = None, str(e)[:200]
+            threading.Thread(target=build, daemon=True).start()
+
+            def late_resume(box=box) -> Path | None:
+                if "pdf" not in box or box.get("told"):
+                    return None
+                box["told"] = True
+                if box["pdf"]:
+                    console.print(f"  [green]📄 tailored resume ready and attached:[/green] {box['pdf'].name}")
+                else:
+                    console.print(f"  [yellow]! tailored resume failed ({box['note']}) — your saved resume stays[/yellow]")
+                return box["pdf"]
+            console.print("  [dim]writing a resume for this job in the background (about three minutes); "
+                          "it will be attached to the open form when ready — wait for the ✓ before you submit[/dim]")
+        elif use_tailor:
             from pipeline.resume.tailor import tailored_resume
             pdf, note = tailored_resume(job, config, details, folder, use_ai=use_ai,
                                         rewrite=autoapply_settings.get("craft", True))
@@ -983,7 +1010,8 @@ def apply(job_id: tuple[str, ...], top: int, min_score: float, headed: bool, sub
                 return None
         report = practice_apply(job, details, upload, folder, headless=not headed, saved=saved,
                                 on_filled=on_filled, ask_human=ask_human, writer=writer,
-                                handoff_s=handoff_minutes * 60 if handoff else None, get_code=get_code)
+                                handoff_s=handoff_minutes * 60 if handoff else None, get_code=get_code,
+                                late_resume=late_resume)
         if report.captured:
             # Your answers to the questions the bot didn't know — kept for this company
             keep = [{"question": applicant.normalize_question(label, job["company"]), "answer": value,
