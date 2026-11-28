@@ -332,6 +332,8 @@ button.small { padding: 3px 10px; font-size: 13px; }
 #livebar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(760px, 94vw);
   background: var(--ink); color: #fff; border-radius: var(--radius); padding: 10px 14px; z-index: 9;
   box-shadow: 0 8px 24px rgba(0,0,0,.25); font-size: 14px; }
+#livebar.warn { background: #7a4a00; }
+#livebar .lb-text { flex: 1; }
 #livebar .lb-top { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
 #livebar .lb-label { font-weight: 700; }
 #livebar .lb-phase { flex: 1; }

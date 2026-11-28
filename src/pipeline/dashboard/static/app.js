@@ -75,7 +75,8 @@ let canOpenBrowser = true;
 
 async function runApply(jobIds, mode, label) {
   try {
-    await api("/api/apply/run", { job_ids: jobIds, mode, label });
+    const meta = await api("/api/apply/run", { job_ids: jobIds, mode, label });
+    if (meta.warning) { toast(meta.warning, true); refreshCounts(); return; }
     toast({
       practice: "Started: fit check, then a resume written for this job, then the form. Three to five minutes; watch it under Needs you.",
       handoff: "A browser is opening with the form filled in. A resume for this job is written meanwhile and attached when ready (about three minutes) — then press Submit.",
@@ -1545,10 +1546,21 @@ let liveHidden = "";
 async function liveStrip() {
   const bar = $("#livebar");
   if (!bar) return;
-  let w = [];
-  try { w = (await api("/api/working")).working || []; } catch { return; }
+  let w = [], ai = {};
+  try { const d = await api("/api/working"); w = d.working || []; ai = d.ai || {}; } catch { return; }
   const run = w[0];
-  if (!run || liveHidden === run.id) { bar.hidden = true; return; }
+  if (!run || liveHidden === run.id) {
+    if (ai.warn && liveHidden !== "ai") {        // nothing running, but the next run would fail
+      bar.hidden = false;
+      bar.className = "warn";
+      bar.innerHTML = `<div class="lb-top"><span class="lb-label">AI</span><span class="lb-text">${esc(ai.warn)}</span>
+        <a href="/profile">My details</a><button class="lb-close" title="Hide">×</button></div>`;
+      $(".lb-close", bar).onclick = () => { liveHidden = "ai"; bar.hidden = true; };
+      return;
+    }
+    bar.hidden = true; return;
+  }
+  bar.className = "";
   const mins = run.started ? Math.max(0, Math.round((Date.now() - new Date(run.started)) / 60000)) : 0;
   bar.hidden = false;
   bar.innerHTML = `<div class="lb-top"><span class="lb-label">${esc(run.label)}</span>

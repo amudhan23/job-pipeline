@@ -366,3 +366,19 @@ def test_live_strip_reads_the_handoff_phases_from_the_log(server):
     assert w["phase"].startswith("tailored resume attached") and any("✓ attached" in l for l in w["lines"])
     log.write_text(log.read_text() + "  ! couldn't attach the tailored resume (the site didn't take the file) — attach it yourself\n")
     assert "Replace" in get(f"{base}/api/working")["working"][0]["phase"]
+
+
+def test_budget_warning_shows_before_a_run_fails(server, monkeypatch):
+    base, _, pdir = server
+    from pipeline.ai import client as ai
+    from tests.test_ai import KEY
+    ai.save_key(KEY, pdir)
+    ai.save_settings({"monthly_budget": 5.0}, pdir)
+    monkeypatch.setattr(ai, "spend_summary", lambda p=None: {"remaining": 0.0, "monthly_budget": 5.0, "month_spent": 5.0,
+                                                               "month_calls": 1, "total_spent": 5.0, "recent": []})
+    got = get(f"{base}/api/working")["ai"]
+    assert not got["ready"] and "budget used up" in got["warn"] and "My details" in got["warn"]
+    monkeypatch.setattr(ai, "spend_summary", lambda p=None: {"remaining": 0.9, "monthly_budget": 5.0, "month_spent": 4.1,
+                                                               "month_calls": 1, "total_spent": 4.1, "recent": []})
+    got = get(f"{base}/api/working")["ai"]
+    assert got["ready"] and "nearly spent" in got["warn"]

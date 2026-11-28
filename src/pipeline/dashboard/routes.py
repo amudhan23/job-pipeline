@@ -168,7 +168,7 @@ class ApiMixin:
         if path == "/api/feed":
             return self._feed(q), 200
         if path == "/api/working":
-            return {"working": self._working()}, 200
+            return {"working": self._working(), "ai": self._ai_health()}, 200
         if path == "/api/attention":
             return self._attention(), 200
         if path == "/api/applications":
@@ -382,6 +382,27 @@ class ApiMixin:
                 "can_open_browser": can_open_browser(), "outreach": reach, "today": self._today(items, reach),
                 "working": self._working()}
 
+    def _ai_health(self) -> dict:
+        """Whether the next resume or answer can be written, and why not:
+        shown on every page so the first warning isn't a failed run."""
+        pdir = self._pdir()
+        ready, why = ai_client.status(pdir)
+        try:
+            sp = ai_client.spend_summary(pdir)
+        except Exception:
+            sp = {"remaining": 0.0, "monthly_budget": 0.0, "month_spent": 0.0}
+        low = ready and sp["remaining"] < 1.5 and sp["monthly_budget"] > 0
+        warn = ""
+        if not ready and "budget" in why:
+            warn = (f"AI budget used up (${sp['month_spent']:.2f} of ${sp['monthly_budget']:.2f} this month): tailored "
+                    "resumes and written answers are off until you raise it on My details → AI.")
+        elif not ready and "key" in why:
+            warn = "No Anthropic API key saved, so resumes and answers aren't written. Add it on My details → AI."
+        elif low:
+            warn = (f"AI budget nearly spent: ${sp['remaining']:.2f} of ${sp['monthly_budget']:.2f} left this month. "
+                    "A tailored resume costs about $0.40; raise the budget on My details → AI.")
+        return {"ready": ready, "why": why, "remaining": sp["remaining"], "budget": sp["monthly_budget"], "warn": warn}
+
     def _working(self) -> list[dict]:
         """Fills in progress, with the step they are on and the last few
         notable lines, read from the run log."""
@@ -578,6 +599,9 @@ class ApiMixin:
                 meta = runner.start(args, str(label)[:120])
             except (ValueError, RuntimeError) as e:
                 return {"error": str(e)}, 409 if isinstance(e, RuntimeError) else 400
+            health = self._ai_health()
+            if health["warn"]:
+                meta = {**meta, "warning": health["warn"]}
             return meta, 200
         m = re.fullmatch(r"/api/runs/(\d{8}-\d{6})/stop", path)
         if m:
