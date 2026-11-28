@@ -8,18 +8,22 @@
   <div id="cvbox"><label for="cv">Resume*</label><input id="cv" type="file" required></div>
 </form>
 <script>
-  // Like Ashby: after a file lands the widget is rebuilt — the input node is replaced
-  function wire(inp) {
+  // Like Ashby: after a file lands the widget is rebuilt — the input node is
+  // replaced, and the new one only takes a file chosen through Replace
+  let viaButton = false;
+  function wire(inp, strict) {
     inp.addEventListener('change', () => {
+      if (strict && !viaButton) return;          // a file set straight on the input is ignored
+      viaButton = false;
       const name = inp.files[0] ? inp.files[0].name : '';
       const box = document.getElementById('cvbox');
       box.innerHTML = '<label>Resume*</label><div class="chip">' + name + '</div>' +
         '<button type="button" id="rep">Replace</button><input type="file" id="cv2" style="display:none">';
       const hidden = document.getElementById('cv2');
-      wire(hidden);
-      document.getElementById('rep').onclick = () => hidden.click();
+      wire(hidden, true);
+      document.getElementById('rep').onclick = () => { viaButton = true; hidden.click(); };
     });
   }
-  wire(document.getElementById('cv'));
+  wire(document.getElementById('cv'), false);
 </script>
 </body></html>

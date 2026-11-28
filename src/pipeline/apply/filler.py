@@ -941,20 +941,54 @@ _RESUME_WORDS = re.compile(r"resume|\bcv\b|curriculum", re.I)
 
 def swap_resume(page, report: FillReport, fields: list[dict], pdf: Path) -> bool:
     """Put a resume that finished late into the form's resume field, and
-    confirm the page now shows its name. Sites rebuild the upload widget
-    after the first file (Ashby, Workable), so the input the bot tagged may
-    be gone: fall back to any resume file input, then to the Replace / Upload
-    button's file chooser."""
+    confirm the page shows its name. Upload widgets that already hold a file
+    (Ashby, Workable) ignore a file set straight on their input and only
+    take one from their Replace button's chooser, so that goes first; then
+    the input the bot tagged; then any resume file input outside the
+    autofill box."""
+    old_name = next((x.value for x in report.filled if x.kind == "file" and x.value), "")
+
     def shown() -> bool:
+        # The new name must appear wherever the old one was shown; a bare
+        # <input type=file> shows nothing, so there the input's file counts
         try:
-            page.wait_for_function(
-                "name => document.body.innerText.includes(name) || [...document.querySelectorAll('input[type=file]')]"
-                ".some(i => i.files && i.files[0] && i.files[0].name === name)", arg=pdf.name, timeout=2500)
-            return True
+            return bool(page.wait_for_function(
+                """([name, old]) => {
+                    const body = document.body.innerText;
+                    if (body.includes(name)) return true;
+                    if (old && body.includes(old)) return false;
+                    return [...document.querySelectorAll('input[type=file]')]
+                        .some(i => i.files && i.files[0] && i.files[0].name === name); }""",
+                arg=[pdf.name, old_name], timeout=2500))
         except Exception:
             return False
 
+    def near_resume(el) -> bool:
+        try:
+            around = el.evaluate("""el => { if (el.closest('[class*="autofill" i]')) return '';
+                let p = el; for (let k = 0; k < 6 && p && p.parentElement; k++) p = p.parentElement;
+                return (p && p.innerText || '').slice(0, 600); }""")
+        except Exception:
+            return False
+        return bool(_RESUME_WORDS.search(around or ""))
+
     tried = False
+    # 1. the widget's own Replace / Upload button opens a file chooser
+    try:
+        btn = page.get_by_role("button", name=re.compile(r"replace|upload|choose|attach|browse", re.I))
+        for i in range(min(btn.count(), 6)):
+            b = btn.nth(i)
+            if not b.is_visible() or not near_resume(b):
+                continue
+            with page.expect_file_chooser(timeout=3000) as fc:
+                b.click(timeout=3000)
+            fc.value.set_files(str(pdf))
+            tried = True
+            if shown():
+                return _note_swap(report, pdf)
+    except Exception:
+        pass
+    # 2. the input the bot filled the first time
     for f in fields:
         if f.get("kind") != "file" or not _RESUME_WORDS.search(f.get("label", "")):
             continue
@@ -965,43 +999,22 @@ def swap_resume(page, report: FillReport, fields: list[dict], pdf: Path) -> bool
             continue
         if shown():
             return _note_swap(report, pdf)
-    # the tagged input is gone: any file input in a resume block, outside the autofill box
+    # 3. any file input in a resume block, outside the autofill box
     try:
         n = page.locator("input[type=file]").count()
     except Exception:
         n = 0
     for i in range(n):
         inp = page.locator("input[type=file]").nth(i)
+        if not near_resume(inp):
+            continue
         try:
-            around = inp.evaluate("""el => {
-                if (el.closest('[class*="autofill" i]')) return '';
-                let p = el; for (let k = 0; k < 5 && p && p.parentElement; k++) p = p.parentElement;
-                return (p && p.innerText || '').slice(0, 400); }""")
-            if not _RESUME_WORDS.search(around or ""):
-                continue
             inp.set_input_files(str(pdf), timeout=3000)
             tried = True
         except Exception:
             continue
         if shown():
             return _note_swap(report, pdf)
-    # last resort: the widget's own button opens a file chooser
-    try:
-        btn = page.get_by_role("button", name=re.compile(r"replace|upload|choose|attach|browse", re.I))
-        for i in range(min(btn.count(), 4)):
-            b = btn.nth(i)
-            near = b.evaluate("""el => { if (el.closest('[class*="autofill" i]')) return '';
-                let p = el; for (let k = 0; k < 6 && p && p.parentElement; k++) p = p.parentElement;
-                return (p && p.innerText || '').slice(0, 600); }""")
-            if not _RESUME_WORDS.search(near or ""):
-                continue
-            with page.expect_file_chooser(timeout=3000) as fc:
-                b.click(timeout=3000)
-            fc.value.set_files(str(pdf))
-            if shown():
-                return _note_swap(report, pdf)
-    except Exception:
-        pass
     report.submit_note = ("couldn't attach the tailored resume" +
                           (" (the site didn't take the file)" if tried else " (no resume upload found)"))
     return False
