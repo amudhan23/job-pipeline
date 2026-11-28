@@ -939,7 +939,7 @@ _READ_VALUES_JS = "(items) => {\n" + _HELPERS_JS + r"""
 _RESUME_WORDS = re.compile(r"resume|\bcv\b|curriculum", re.I)
 
 
-def swap_resume(page, report: FillReport, fields: list[dict], pdf: Path) -> bool:
+def swap_resume(page, report: FillReport, fields: list[dict], pdf: Path, original: Path | None = None) -> bool:
     """Put a resume that finished late into the form's resume field, and
     confirm the page shows its name. Upload widgets that already hold a file
     (Ashby, Workable) ignore a file set straight on their input and only
@@ -948,7 +948,7 @@ def swap_resume(page, report: FillReport, fields: list[dict], pdf: Path) -> bool
     autofill box."""
     old_name = next((x.value for x in report.filled if x.kind == "file" and x.value), "")
 
-    def shown() -> bool:
+    def shown(name: str = pdf.name) -> bool:
         # The new name must appear wherever the old one was shown; a bare
         # <input type=file> shows nothing, so there the input's file counts
         try:
@@ -959,7 +959,7 @@ def swap_resume(page, report: FillReport, fields: list[dict], pdf: Path) -> bool
                     if (old && body.includes(old)) return false;
                     return [...document.querySelectorAll('input[type=file]')]
                         .some(i => i.files && i.files[0] && i.files[0].name === name); }""",
-                arg=[pdf.name, old_name], timeout=2500))
+                arg=[name, old_name if name == pdf.name else ""], timeout=2500))
         except Exception:
             return False
 
@@ -972,6 +972,27 @@ def swap_resume(page, report: FillReport, fields: list[dict], pdf: Path) -> bool
             return False
         return bool(_RESUME_WORDS.search(around or ""))
 
+    def attach(path: Path) -> tuple[bool, bool]:
+        """(attached, tried) through the three routes."""
+        return _attach_routes(page, fields, path, near_resume, shown, pdf)
+
+    ok, tried = attach(pdf)
+    if ok:
+        return _note_swap(report, pdf)
+    # 4. New Greenhouse hides the upload control once a file is on: remove the
+    # old file, then attach; if that fails, put the old one back
+    if not tried and _remove_attached(page, near_resume, old_name):
+        ok, tried = attach(pdf)
+        if ok:
+            return _note_swap(report, pdf)
+        if original and Path(original).exists():
+            attach(Path(original))                          # don't leave the form without a resume
+    report.submit_note = ("couldn't attach the tailored resume" +
+                          (" (the site didn't take the file)" if tried else " (no resume upload found)"))
+    return False
+
+
+def _attach_routes(page, fields, path: Path, near_resume, shown, pdf: Path) -> tuple[bool, bool]:
     tried = False
     # 1. the widget's own Replace / Upload button opens a file chooser
     try:
@@ -982,10 +1003,10 @@ def swap_resume(page, report: FillReport, fields: list[dict], pdf: Path) -> bool
                 continue
             with page.expect_file_chooser(timeout=3000) as fc:
                 b.click(timeout=3000)
-            fc.value.set_files(str(pdf))
+            fc.value.set_files(str(path))
             tried = True
-            if shown():
-                return _note_swap(report, pdf)
+            if shown(path.name):
+                return True, tried
     except Exception:
         pass
     # 2. the input the bot filled the first time
@@ -993,12 +1014,12 @@ def swap_resume(page, report: FillReport, fields: list[dict], pdf: Path) -> bool
         if f.get("kind") != "file" or not _RESUME_WORDS.search(f.get("label", "")):
             continue
         try:
-            page.locator(f'[data-jp="{f["id"]}"]').set_input_files(str(pdf), timeout=3000)
+            page.locator(f'[data-jp="{f["id"]}"]').set_input_files(str(path), timeout=3000)
             tried = True
         except Exception:
             continue
-        if shown():
-            return _note_swap(report, pdf)
+        if shown(path.name):
+            return True, tried
     # 3. any file input in a resume block, outside the autofill box
     try:
         n = page.locator("input[type=file]").count()
@@ -1009,14 +1030,34 @@ def swap_resume(page, report: FillReport, fields: list[dict], pdf: Path) -> bool
         if not near_resume(inp):
             continue
         try:
-            inp.set_input_files(str(pdf), timeout=3000)
+            inp.set_input_files(str(path), timeout=3000)
             tried = True
         except Exception:
             continue
-        if shown():
-            return _note_swap(report, pdf)
-    report.submit_note = ("couldn't attach the tailored resume" +
-                          (" (the site didn't take the file)" if tried else " (no resume upload found)"))
+        if shown(path.name):
+            return True, tried
+    return False, tried
+
+
+def _remove_attached(page, near_resume, old_name: str) -> bool:
+    """Click the remove control next to the attached resume (new Greenhouse
+    shows only the file name and an × once a file is on)."""
+    try:
+        ctl = page.locator("button, [role=button], a").filter(
+            has_text=re.compile(r"^\s*(remove|delete|×|x|clear)\s*$", re.I))
+        labelled = page.locator("[aria-label*='remove' i], [aria-label*='delete' i], [title*='remove' i]")
+        for cand in (labelled, ctl):
+            for i in range(min(cand.count(), 6)):
+                b = cand.nth(i)
+                if not b.is_visible() or not near_resume(b):
+                    continue
+                if old_name and not b.evaluate("(el, name) => { let p = el; for (let k = 0; k < 4 && p && p.parentElement; k++) p = p.parentElement; return (p && p.innerText || '').includes(name); }", old_name):
+                    continue
+                b.click(timeout=3000)
+                page.wait_for_timeout(600)
+                return True
+    except Exception:
+        pass
     return False
 
 
@@ -1030,7 +1071,7 @@ def _note_swap(report: FillReport, pdf: Path) -> bool:
 
 def wait_for_you(page, report: FillReport, fields: list[dict], out_dir: Path,
                  timeout_s: int = 1800, late_resume: Callable[[], Path | None] | None = None,
-                 say: Callable[[str], None] | None = None) -> None:
+                 say: Callable[[str], None] | None = None, original: Path | None = None) -> None:
     """Handoff: the form is filled as far as the bot can go. You finish it in
     the open browser and press Submit yourself. Meanwhile this watches the
     questions you're answering (so they can be saved for next time) and the
@@ -1057,7 +1098,7 @@ def wait_for_you(page, report: FillReport, fields: list[dict], out_dir: Path,
                 pdf = late_resume()
                 if pdf:
                     late_resume = None
-                    ok = swap_resume(page, report, fields, pdf)
+                    ok = swap_resume(page, report, fields, pdf, original)
                     if say:
                         say(f"✓ attached the tailored resume {pdf.name} to the open form — you can submit"
                             if ok else f"! {report.submit_note} — attach {pdf} yourself (Replace button)")
@@ -1180,7 +1221,8 @@ def practice_apply(job: dict[str, Any], details: dict[str, str], resume_path: Pa
             if handoff_s and not report.error:
                 if on_filled:
                     on_filled(report)            # prints what's filled / what needs you
-                wait_for_you(page, report, fields, out_dir, handoff_s, late_resume=late_resume, say=say)
+                wait_for_you(page, report, fields, out_dir, handoff_s, late_resume=late_resume, say=say,
+                             original=resume_path)
             elif on_filled and not report.error and on_filled(report):
                 missing = recheck(page, fields)
                 if missing:

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Upload that hides itself</title></head>
+<body>
+<h1>Software Engineer</h1>
+<form id="f">
+  <label for="fn">First Name*</label><input id="fn" required>
+  <div id="cvbox"><label for="cv">Resume/CV*</label>
+    <input id="cv" type="file" required><button type="button" id="attach">Attach</button></div>
+</form>
+<script>
+  // Like new Greenhouse: once a file is on, the input and Attach go away and
+  // only the name with a remove × stays; remove brings the control back
+  const box = document.getElementById('cvbox');
+  const control = box.innerHTML;
+  function wire() {
+    const inp = document.getElementById('cv');
+    document.getElementById('attach').onclick = () => inp.click();
+    inp.addEventListener('change', () => {
+      const name = inp.files[0] ? inp.files[0].name : '';
+      box.innerHTML = '<label>Resume/CV*</label><span class="chip">' + name + '</span>' +
+        '<button type="button" aria-label="Remove file">×</button>';
+      box.querySelector('button').onclick = () => { box.innerHTML = control; wire(); };
+    });
+  }
+  wire();
+</script>
+</body></html>

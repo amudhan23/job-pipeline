@@ -406,3 +406,26 @@ def test_handoff_notices_a_spam_refusal_and_says_to_use_your_own_browser(tmp_pat
         browser.close()
     assert report.bot_blocked and not report.submitted
     assert "own browser" in report.submit_note and said and said[0].startswith("✗")
+
+
+@pytest.mark.skipif(not _browser_available(), reason="playwright + Chrome needed")
+def test_late_resume_replaces_one_the_site_only_lets_you_remove(tmp_path):
+    """New Greenhouse: no input or Attach button once a file is on — only a
+    remove ×. The swap removes, attaches, and the new name shows."""
+    from playwright.sync_api import sync_playwright
+    from pipeline.apply.filler import FillReport, _launch, fill_form, swap_resume
+    form = Path(__file__).parent / "fixtures" / "forms" / "greenhouse_upload.html"
+    first, late = tmp_path / "resume.pdf", tmp_path / "amudhanMuthaiah_Robinhood.pdf"
+    first.write_bytes(b"%PDF-1.4 a")
+    late.write_bytes(b"%PDF-1.4 b")
+    report = FillReport(job_id="t", company="Robinhood", title="SWE", url="", mode="practice")
+    with sync_playwright() as pw:
+        browser = _launch(pw, headless=True)
+        page = browser.new_page()
+        page.goto(form.resolve().as_uri())
+        fields = fill_form(page, {"first_name": "A", "last_name": "M"}, first, report)
+        assert "resume.pdf" in page.inner_text("body") and page.locator("input[type=file]").count() == 0
+        assert swap_resume(page, report, fields, late, original=first)
+        body = page.inner_text("body")
+        assert late.name in body and "resume.pdf" not in body
+        browser.close()
