@@ -198,7 +198,7 @@ td.actions button { margin-left: 4px; }
 /* ── Toast ─────────────────────────────────────────────── */
 .toast { position: fixed; bottom: 20px; right: 20px; background: var(--ink); color: #fff; padding: 10px 14px;
   border-radius: var(--radius); font-weight: 600; max-width: 420px; z-index: 10; }
-.toast.err { background: var(--stop); }
+.toast.err { background: var(--stop); color: #fff; }
 
 /* ── Login ─────────────────────────────────────────────── */
 body.login { display: grid; place-items: center; min-height: 100vh; }
@@ -208,7 +208,7 @@ body.login { display: grid; place-items: center; min-height: 100vh; }
 .login-card label { display: block; font-weight: 600; margin: 14px 0 6px; }
 .login-card input { width: 100%; }
 .login-card button { margin-top: 14px; width: 100%; background: var(--action); color: #fff; border-color: var(--action); padding: 9px; }
-.err { color: var(--stop); }
+.err:not(.toast) { color: var(--stop); }
 
 /* ── Small screens ─────────────────────────────────────── */
 @media (max-width: 860px) {
