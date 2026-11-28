@@ -1141,10 +1141,18 @@ def practice_apply(job: dict[str, Any], details: dict[str, str], resume_path: Pa
                 report.save(out_dir)
                 return report
             if _redirected_away(target, page.url):
-                report.closed = True
-                report.error = "job closed — the site sends you back to its job list (feeds can lag)"
-                report.save(out_dir)
-                return report
+                # The company may host its own careers site and send the board
+                # page there (Stripe): the embed form still works if the job is open
+                embed = embed_url(job)
+                if embed and board_says_open(job) is not False:
+                    response = page.goto(embed, wait_until="domcontentloaded", timeout=45000)
+                    if response is not None and response.status < 400 and not _redirected_away(embed, page.url):
+                        report.url = target = embed
+                if target != embed:
+                    report.closed = True
+                    report.error = "job closed — the site sends you back to its job list (feeds can lag)"
+                    report.save(out_dir)
+                    return report
             # Forms on Ashby/new Greenhouse are drawn by JavaScript after load
             try:
                 page.wait_for_selector(
@@ -1187,6 +1195,34 @@ def practice_apply(job: dict[str, Any], details: dict[str, str], resume_path: Pa
     return report
 
 
+def embed_url(job: dict[str, Any]) -> str:
+    """Greenhouse's embeddable application form, which carries the form even
+    when the company sends the board page to its own careers site (Stripe,
+    Airbnb). Empty for other platforms."""
+    m = re.match(r"gh-(.+)-(\d+)$", job.get("id", "") or "")
+    if job.get("platform") != "greenhouse" or not m:
+        return ""
+    return f"https://job-boards.greenhouse.io/embed/job_app?for={m.group(1)}&token={m.group(2)}"
+
+
+def board_says_open(job: dict[str, Any]) -> bool | None:
+    """Ask the board's API whether the posting still exists: True / False,
+    None when it can't be asked (other platforms, network)."""
+    m = re.match(r"gh-(.+)-(\d+)$", job.get("id", "") or "")
+    if job.get("platform") != "greenhouse" or not m:
+        return None
+    try:
+        import httpx
+        r = httpx.get(f"https://boards-api.greenhouse.io/v1/boards/{m.group(1)}/jobs/{m.group(2)}", timeout=10)
+    except Exception:
+        return None
+    if r.status_code == 200:
+        return True
+    if r.status_code == 404:
+        return False
+    return None
+
+
 def _redirected_away(target: str, final: str) -> bool:
     """Greenhouse answers a closed job by redirecting to the board with
     ?error=true; other boards drop you back on the job list."""
@@ -1195,6 +1231,8 @@ def _redirected_away(target: str, final: str) -> bool:
     if "error=true" in final:
         return True
     if "/jobs/" in target and "/jobs/" not in final:
+        return True
+    if "/embed/job_app" in target and "job_app" not in final:       # the embed form went elsewhere
         return True
     return False
 

@@ -701,3 +701,14 @@ def test_relocation_knows_when_you_are_already_there():
     assert pick_option(a.value, opts) == "Yes"
     assert answer_for(q, {"city": "New York, NY"}) is None                  # not set on My details: ask you
     assert answer_for("Open to relocating to NYC?", {"city": "Brooklyn, NY"}).value == "already"
+
+
+def test_greenhouse_embed_form_is_the_fallback_for_self_hosted_careers_sites():
+    from pipeline.apply.filler import embed_url, _redirected_away
+    job = {"id": "gh-stripe-7110953", "platform": "greenhouse", "url": "https://stripe.com/jobs/listing/x/7110953"}
+    e = embed_url(job)
+    assert e == "https://job-boards.greenhouse.io/embed/job_app?for=stripe&token=7110953"
+    assert embed_url({"id": "ab-x-1", "platform": "ashby"}) == ""
+    assert not _redirected_away(e, e)
+    assert _redirected_away(e, "https://stripe.com/jobs")                   # bounced to the job list: closed
+    assert _redirected_away("https://job-boards.greenhouse.io/stripe/jobs/7110953", "https://stripe.com/jobs")
