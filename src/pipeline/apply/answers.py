@@ -84,6 +84,50 @@ _CONSENT = re.compile(r"\b(i agree|i consent|consent to|i certify|certify that|i
                       r"acknowledge that|terms|privacy (policy|notice)|attest|accurate and complete)\b", re.I)
 
 
+# Metro areas a relocation question names, and the cities that count as
+# "already there" (your city on My details)
+_REGIONS = {
+    "bay area": ["san francisco", "oakland", "san jose", "palo alto", "mountain view", "menlo park", "berkeley",
+                 "redwood city", "sunnyvale", "santa clara", "fremont", "south san francisco", "san mateo",
+                 "cupertino", "foster city", "burlingame", "emeryville", "bay area", "sf"],
+    "san francisco": ["san francisco", "sf", "bay area"],
+    "new york": ["new york", "nyc", "brooklyn", "manhattan", "queens", "bronx", "jersey city", "hoboken", "long island city"],
+    "nyc": ["new york", "nyc", "brooklyn", "manhattan", "queens", "bronx", "jersey city", "hoboken"],
+    "seattle": ["seattle", "bellevue", "redmond", "kirkland"],
+    "los angeles": ["los angeles", "la", "santa monica", "pasadena", "culver city", "venice", "el segundo"],
+    "boston": ["boston", "cambridge", "somerville"],
+    "austin": ["austin"], "chicago": ["chicago"], "denver": ["denver", "boulder"], "miami": ["miami"],
+    "washington": ["washington", "arlington", "alexandria", "bethesda", "dc"], "dc": ["washington", "arlington", "dc"],
+    "london": ["london"], "toronto": ["toronto"],
+}
+
+
+def _already_there(text: str, details: dict[str, str]) -> bool:
+    """The question names a metro area and your city is in it."""
+    city = (details.get("city") or "").lower()
+    if not city:
+        return False
+    mine = city.split(",")[0].strip()
+    for region, cities in _REGIONS.items():
+        if re.search(rf"\b{re.escape(region)}\b", text) and (mine in cities or any(c == mine for c in cities)):
+            return True
+    return False
+
+
+def _relocate(text: str, value: str, details: dict[str, str]) -> Answer | None:
+    """Relocation questions. Already in the area the question names → the
+    "I'm already in …" option when there is one (else Yes: no move needed).
+    Otherwise your My details answer, with your city as the alternate for
+    forms that list locations instead of Yes/No."""
+    if _already_there(text, details):
+        return Answer("already", "city on My details: you're in that area", alternates=["currently based", "Yes"])
+    if not value:
+        return None
+    city = details.get("city", "")
+    alts = [city, city.split(",")[0].strip()] if value == "Yes" and city else []
+    return Answer(value, "relocate", alternates=alts)
+
+
 def is_consent(label: str) -> bool:
     return bool(_CONSENT.search(label))
 
@@ -118,13 +162,11 @@ def answer_for(label: str, details: dict[str, str], company: str = "",
             return _employer(text, field, details, company)
         if field in ("us_person", "clearance", "in_us", "state", "current_company", "salary"):
             return _derived(field, details, text)
+        if field == "relocate":
+            return _relocate(text, details.get(field, ""), details)
         value = details.get(field, "")
         if not value:
             return None
-        if field == "relocate" and value == "Yes" and details.get("city"):
-            # Willing to relocate, but the form lists locations: pick your city
-            city = details["city"]
-            return Answer(value, field, alternates=[city, city.split(",")[0].strip()])
         if field == "referral_source":
             # Forms list their own sources. Jobs here come from the company's
             # own job board, so "careers page / website" is the true fallback.

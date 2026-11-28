@@ -689,3 +689,15 @@ def test_work_authorization_for_another_country_is_not_the_us_answer():
     assert answer_for("Do you require visa sponsorship to work in the UK?", d) is None
     assert answer_for("Are you legally authorized to work in the United States?", d).value == "Yes"
     assert answer_for("Will you now or in the future require sponsorship for employment visa status in the US?", d).value == "Yes"
+
+
+def test_relocation_knows_when_you_are_already_there():
+    from pipeline.apply.answers import answer_for, pick_option
+    q = "If you're not currently based in the Bay Area, are you open to relocating to San Francisco?*"
+    opts = ["Yes", "No", "I'm already in the Bay Area"]
+    a = answer_for(q, {"city": "Palo Alto, CA", "relocate": "No"})
+    assert pick_option(a.value, opts) == "I'm already in the Bay Area"     # the move question doesn't apply
+    a = answer_for(q, {"city": "New York, NY", "relocate": "Yes"})
+    assert pick_option(a.value, opts) == "Yes"
+    assert answer_for(q, {"city": "New York, NY"}) is None                  # not set on My details: ask you
+    assert answer_for("Open to relocating to NYC?", {"city": "Brooklyn, NY"}).value == "already"
