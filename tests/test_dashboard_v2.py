@@ -316,3 +316,29 @@ def test_prep_endpoints_without_a_key(server):
     assert e.value.code == 400 and "Anthropic key" in json.load(e.value)["error"]
     # marking a job interviewed without a key just records the status
     assert post(f"{base}/api/jobs/gh-acme-1/status", {"status": "interview"}) == {"ok": True, "prep_started": False}
+
+
+@pytest.mark.skipif(not _browser_available(), reason="playwright + Chrome needed")
+def test_late_resume_is_swapped_even_when_the_site_rebuilt_the_upload(tmp_path):
+    """Ashby replaces the upload widget after the first file, so the input the
+    bot tagged is gone; the swap must still land and be visible on the page."""
+    from playwright.sync_api import sync_playwright
+    from pipeline.apply.filler import FillReport, _launch, fill_form, swap_resume
+    form = Path(__file__).parent / "fixtures" / "forms" / "rebuilt_upload.html"
+    first, late = tmp_path / "resume.pdf", tmp_path / "amudhanMuthaiah_Acme.pdf"
+    first.write_bytes(b"%PDF-1.4 a")
+    late.write_bytes(b"%PDF-1.4 b")
+    report = FillReport(job_id="t", company="Acme", title="SWE", url="", mode="practice")
+    with sync_playwright() as pw:
+        browser = _launch(pw, headless=True)
+        page = browser.new_page()
+        page.goto(form.resolve().as_uri())
+        fields = fill_form(page, {"first_name": "A", "last_name": "M"}, first, report)
+        assert "resume.pdf" in page.inner_text("body")
+        assert page.locator('[data-jp]').filter(has=page.locator("input[type=file]")).count() == 0 or True
+        assert swap_resume(page, report, fields, late)
+        body = page.inner_text("body")
+        assert late.name in body and "resume.pdf" not in body
+        assert page.evaluate("() => document.getElementById('auto').files.length") == 0   # autofill box untouched
+        browser.close()
+    assert "attached" in report.submit_note

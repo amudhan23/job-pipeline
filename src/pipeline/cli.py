@@ -939,7 +939,7 @@ def apply(job_id: tuple[str, ...], top: int, min_score: float, headed: bool, sub
                     return None
                 box["told"] = True
                 if box["pdf"]:
-                    console.print(f"  [green]📄 tailored resume ready and attached:[/green] {box['pdf'].name}")
+                    console.print(f"  [green]📄 tailored resume ready:[/green] {box['pdf']}")
                 else:
                     console.print(f"  [yellow]! tailored resume failed ({box['note']}) — your saved resume stays[/yellow]")
                 return box["pdf"]
@@ -1011,7 +1011,7 @@ def apply(job_id: tuple[str, ...], top: int, min_score: float, headed: bool, sub
         report = practice_apply(job, details, upload, folder, headless=not headed, saved=saved,
                                 on_filled=on_filled, ask_human=ask_human, writer=writer,
                                 handoff_s=handoff_minutes * 60 if handoff else None, get_code=get_code,
-                                late_resume=late_resume)
+                                late_resume=late_resume, say=lambda m: console.print(f"  {m}"))
         if report.captured:
             # Your answers to the questions the bot didn't know — kept for this company
             keep = [{"question": applicant.normalize_question(label, job["company"]), "answer": value,

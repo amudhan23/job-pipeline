@@ -923,24 +923,88 @@ _READ_VALUES_JS = "(items) => {\n" + _HELPERS_JS + r"""
 """
 
 
+_RESUME_WORDS = re.compile(r"resume|\bcv\b|curriculum", re.I)
+
+
 def swap_resume(page, report: FillReport, fields: list[dict], pdf: Path) -> bool:
-    """Put a resume that finished late into the form's resume field."""
+    """Put a resume that finished late into the form's resume field, and
+    confirm the page now shows its name. Sites rebuild the upload widget
+    after the first file (Ashby, Workable), so the input the bot tagged may
+    be gone: fall back to any resume file input, then to the Replace / Upload
+    button's file chooser."""
+    def shown() -> bool:
+        try:
+            page.wait_for_function(
+                "name => document.body.innerText.includes(name) || [...document.querySelectorAll('input[type=file]')]"
+                ".some(i => i.files && i.files[0] && i.files[0].name === name)", arg=pdf.name, timeout=2500)
+            return True
+        except Exception:
+            return False
+
+    tried = False
     for f in fields:
-        if f.get("kind") != "file" or not re.search(r"resume|cv", f.get("label", ""), re.I):
+        if f.get("kind") != "file" or not _RESUME_WORDS.search(f.get("label", "")):
             continue
         try:
-            page.locator(f'[data-jp="{f["id"]}"]').set_input_files(str(pdf))
+            page.locator(f'[data-jp="{f["id"]}"]').set_input_files(str(pdf), timeout=3000)
+            tried = True
         except Exception:
             continue
-        for x in report.filled:
-            if x.kind == "file":
-                x.value = pdf.name
-        return True
+        if shown():
+            return _note_swap(report, pdf)
+    # the tagged input is gone: any file input in a resume block, outside the autofill box
+    try:
+        n = page.locator("input[type=file]").count()
+    except Exception:
+        n = 0
+    for i in range(n):
+        inp = page.locator("input[type=file]").nth(i)
+        try:
+            around = inp.evaluate("""el => {
+                if (el.closest('[class*="autofill" i]')) return '';
+                let p = el; for (let k = 0; k < 5 && p && p.parentElement; k++) p = p.parentElement;
+                return (p && p.innerText || '').slice(0, 400); }""")
+            if not _RESUME_WORDS.search(around or ""):
+                continue
+            inp.set_input_files(str(pdf), timeout=3000)
+            tried = True
+        except Exception:
+            continue
+        if shown():
+            return _note_swap(report, pdf)
+    # last resort: the widget's own button opens a file chooser
+    try:
+        btn = page.get_by_role("button", name=re.compile(r"replace|upload|choose|attach|browse", re.I))
+        for i in range(min(btn.count(), 4)):
+            b = btn.nth(i)
+            near = b.evaluate("""el => { if (el.closest('[class*="autofill" i]')) return '';
+                let p = el; for (let k = 0; k < 6 && p && p.parentElement; k++) p = p.parentElement;
+                return (p && p.innerText || '').slice(0, 600); }""")
+            if not _RESUME_WORDS.search(near or ""):
+                continue
+            with page.expect_file_chooser(timeout=3000) as fc:
+                b.click(timeout=3000)
+            fc.value.set_files(str(pdf))
+            if shown():
+                return _note_swap(report, pdf)
+    except Exception:
+        pass
+    report.submit_note = ("couldn't attach the tailored resume" +
+                          (" (the site didn't take the file)" if tried else " (no resume upload found)"))
     return False
 
 
+def _note_swap(report: FillReport, pdf: Path) -> bool:
+    for x in report.filled:
+        if x.kind == "file":
+            x.value = pdf.name
+    report.submit_note = f"tailored resume {pdf.name} attached while you were filling"
+    return True
+
+
 def wait_for_you(page, report: FillReport, fields: list[dict], out_dir: Path,
-                 timeout_s: int = 1800, late_resume: Callable[[], Path | None] | None = None) -> None:
+                 timeout_s: int = 1800, late_resume: Callable[[], Path | None] | None = None,
+                 say: Callable[[str], None] | None = None) -> None:
     """Handoff: the form is filled as far as the bot can go. You finish it in
     the open browser and press Submit yourself. Meanwhile this watches the
     questions you're answering (so they can be saved for next time) and the
@@ -967,8 +1031,10 @@ def wait_for_you(page, report: FillReport, fields: list[dict], out_dir: Path,
                 pdf = late_resume()
                 if pdf:
                     late_resume = None
-                    if swap_resume(page, report, fields, pdf):
-                        report.submit_note = f"tailored resume {pdf.name} attached while you were filling"
+                    ok = swap_resume(page, report, fields, pdf)
+                    if say:
+                        say(f"✓ attached the tailored resume {pdf.name} to the open form — you can submit"
+                            if ok else f"! {report.submit_note} — attach {pdf} yourself (Replace button)")
             if items:
                 try:
                     report.captured.update(page.evaluate(_READ_VALUES_JS, items) or {})
@@ -1011,7 +1077,8 @@ def practice_apply(job: dict[str, Any], details: dict[str, str], resume_path: Pa
                    writer: Callable[..., Any] | None = None,
                    handoff_s: int | None = None,
                    get_code: Callable[[str], str | None] | None = None,
-                   late_resume: Callable[[], Path | None] | None = None) -> FillReport:
+                   late_resume: Callable[[], Path | None] | None = None,
+                   say: Callable[[str], None] | None = None) -> FillReport:
     """Open the application, fill it, screenshot it.
 
     Submits only if on_filled(report) — called while the filled form is
@@ -1073,7 +1140,7 @@ def practice_apply(job: dict[str, Any], details: dict[str, str], resume_path: Pa
             if handoff_s and not report.error:
                 if on_filled:
                     on_filled(report)            # prints what's filled / what needs you
-                wait_for_you(page, report, fields, out_dir, handoff_s, late_resume=late_resume)
+                wait_for_you(page, report, fields, out_dir, handoff_s, late_resume=late_resume, say=say)
             elif on_filled and not report.error and on_filled(report):
                 missing = recheck(page, fields)
                 if missing:
