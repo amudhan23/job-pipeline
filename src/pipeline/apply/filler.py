@@ -374,6 +374,7 @@ class FillReport:
     error: str = ""
     closed: bool = False         # posting is gone (404/410, or redirected away)
     captcha: bool = False        # the site checks for bots on submit — may need you then
+    bot_blocked: bool = False    # the site refused the submit because the browser is automated
     submitted: bool = False      # the site confirmed the application
     submit_note: str = ""        # what happened when submitting (or why it didn't)
     ai_written: list[str] = field(default_factory=list)   # questions answered with an AI draft
@@ -762,6 +763,14 @@ _ERROR_TEXT = re.compile(
     r"there (was|were) (an? )?(error|problem)s?|please (fix|correct|complete)|"
     r"(is|are) required|can.t be blank|something went wrong|could not (be )?submit|"
     r"unable to submit|try again", re.I)
+# The site refused the submit because the browser looks automated (Ashby:
+# "flagged as possible spam"). Not something to get around: the answer is
+# to submit from your own browser.
+_BOT_BLOCK = re.compile(r"flagged as (possible )?spam|suspicious (activity|traffic)|automated (traffic|requests?|browser)|"
+                        r"unusual (activity|traffic)|we couldn.t submit your application", re.I)
+BOT_BLOCK_NOTE = ("the site refused the submit as possible spam — it blocks automated browsers. Open the "
+                  "posting in your own browser and use Finish it yourself (every answer has a Copy button, "
+                  "the tailored resume is in the application folder)")
 _SUBMIT_NAME = re.compile(r"^\s*(submit( your)?( application)?|send application|apply( now)?)\s*$", re.I)
 
 _CHALLENGE_JS = r"""
@@ -877,6 +886,10 @@ def submit_application(page, report: FillReport, out_dir: Path,
                 continue
             report.submit_note = (f"stopped: the site wants a {handoff[0]} — "
                                   "run with --headed to handle it yourself")
+            break
+        if _new_match(_BOT_BLOCK, text, before):
+            report.bot_blocked = True
+            report.submit_note = BOT_BLOCK_NOTE
             break
         if waited >= 8:
             problem = _new_match(_ERROR_TEXT, text, before)
@@ -1047,6 +1060,12 @@ def wait_for_you(page, report: FillReport, fields: list[dict], out_dir: Path,
         if (url != before_url and _CONFIRM_URL.search(url)) or _new_match(_CONFIRM_TEXT, text, before):
             report.submitted = True
             report.submit_note = "you submitted it and the site confirmed"
+            break
+        if _new_match(_BOT_BLOCK, text, before):
+            report.bot_blocked = True
+            report.submit_note = BOT_BLOCK_NOTE
+            if say:
+                say("✗ " + BOT_BLOCK_NOTE)
             break
     else:
         report.submit_note = f"no confirmation within {timeout_s // 60} minutes — not marked applied"

@@ -369,6 +369,7 @@ class ApiMixin:
                 "ai_written": rep.get("ai_written") or [],
                 "ready": bool(rep.get("ready_to_submit")),
                 "captcha": bool(rep.get("captcha")),
+                "bot_blocked": bool(rep.get("bot_blocked")),
                 "resume": rep.get("resume_attached"),
                 "error": rep.get("error") or "",
                 "screenshot": _file_url(job["id"], rep.get("screenshot")),

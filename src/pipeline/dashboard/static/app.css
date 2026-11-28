@@ -169,7 +169,7 @@ td.actions button { margin-left: 4px; }
 .choice label span small { display: block; color: var(--muted); font-size: 12px; }
 .bar { display: flex; gap: 10px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
 .note { font-size: 13px; color: var(--muted); }
-.note.warn { color: var(--caution); }
+.note.warn, .sub.warn { color: var(--caution); }
 .toggle { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 15px; }
 .switch { position: relative; width: 42px; height: 24px; flex: none; }
 .switch input { opacity: 0; width: 0; height: 0; }

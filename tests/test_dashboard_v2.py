@@ -382,3 +382,27 @@ def test_budget_warning_shows_before_a_run_fails(server, monkeypatch):
                                                                "month_calls": 1, "total_spent": 4.1, "recent": []})
     got = get(f"{base}/api/working")["ai"]
     assert got["ready"] and "nearly spent" in got["warn"]
+
+
+@pytest.mark.skipif(not _browser_available(), reason="playwright + Chrome needed")
+def test_handoff_notices_a_spam_refusal_and_says_to_use_your_own_browser(tmp_path):
+    from playwright.sync_api import sync_playwright
+    from pipeline.apply.filler import FillReport, _launch, fill_form, wait_for_you
+    form = Path(__file__).parent / "fixtures" / "forms" / "submit_flow.html"
+    resume = tmp_path / "resume.pdf"
+    resume.write_bytes(b"%PDF-1.4 test")
+    report = FillReport(job_id="t", company="Acme", title="SWE", url="", mode="practice")
+    said = []
+    with sync_playwright() as pw:
+        browser = _launch(pw, headless=True)
+        page = browser.new_page()
+        page.goto(form.resolve().as_uri())
+        fields = fill_form(page, {"first_name": "A", "last_name": "M"}, resume, report)
+        page.evaluate("""() => setTimeout(() => {
+            const d = document.createElement('div');
+            d.textContent = "We couldn't submit your application. Your application submission was flagged as possible spam.";
+            document.body.prepend(d); }, 800)""")
+        wait_for_you(page, report, fields, tmp_path, timeout_s=15, say=said.append)
+        browser.close()
+    assert report.bot_blocked and not report.submitted
+    assert "own browser" in report.submit_note and said and said[0].startswith("✗")

@@ -302,9 +302,10 @@ async function pageAttention() {
     return `<div class="job-block" data-id="${esc(j.id)}">
       <div class="top"><div><div class="name">${esc(j.company)}: ${esc(j.title)}</div>
         <div class="sub">Score ${j.fit_score}. Filled ${it.filled} field${it.filled === 1 ? "" : "s"}${it.resume ? ", resume attached" : ""}.
-        ${it.captcha ? "Has a bot check on submit." : ""} ${status}</div></div>
+        ${it.captcha ? "Has a bot check on submit." : ""} ${status}</div>
+        ${it.bot_blocked ? `<div class="sub warn">This site refused the submit from the bot's browser (“possible spam”). Submit it from your own browser: Finish it yourself gives you every answer to paste and the resume to attach.</div>` : ""}</div>
         <div>
-          ${canOpenBrowser ? `<button data-act="handoff" class="primary">Open and finish</button>` :
+          ${canOpenBrowser && !it.bot_blocked ? `<button data-act="handoff" class="primary">Open and finish</button>` :
             `<button data-act="finish" class="primary" title="Every answer with Copy buttons, and a link to the form">Finish it yourself</button>`}
           ${it.ready ? `<button data-act="submit">Submit now</button>` : `<button data-act="fill" title="Fill again with your newest answers">Fill again</button>`}
           ${it.screenshot ? `<a class="btn" href="${esc(it.screenshot)}" target="_blank">Screenshot</a>` : ""}
