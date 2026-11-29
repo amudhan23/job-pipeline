@@ -151,7 +151,7 @@ class Tracker:
     def _row(self, job: Job, run_id: int | None, now: str) -> tuple:
         return (
             job.id, job.title, job.company, job.company_slug, job.location,
-            job.url, job.platform.value, job.description[:5000], job.department,
+            job.url, job.platform.value, job.description[:40000], job.department,
             job.posted_at.isoformat() if job.posted_at else None,
             job.scraped_at.isoformat(),
             job.sponsorship.value, job.h1b_filings_count,

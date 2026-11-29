@@ -712,3 +712,24 @@ def test_greenhouse_embed_form_is_the_fallback_for_self_hosted_careers_sites():
     assert not _redirected_away(e, e)
     assert _redirected_away(e, "https://stripe.com/jobs")                   # bounced to the job list: closed
     assert _redirected_away("https://job-boards.greenhouse.io/stripe/jobs/7110953", "https://stripe.com/jobs")
+
+
+def test_more_screeners_are_answered_without_ai():
+    from pipeline.apply.answers import answer_for, pick_option
+    d = {"city": "New York, NY", "past_employers": "IBM, Sahara AI", "current_employer": "None"}
+    assert answer_for("SpaceX & SpaceXAI/SI Employment History*", d, company="SpaceX").value == "No"
+    assert pick_option("no", ["I have never been employed by SpaceX", "I am a former SpaceX employee",
+                              "I am a current SpaceX employee"]) == "I have never been employed by SpaceX"
+    assert answer_for("From where do you intend to work? *", d).value == "New York, NY"
+    assert pick_option("3.5", ["0–2 years", "3–4 years", "5–10 years", "10+ years"]) == "3–4 years"
+    assert pick_option("12 years", ["0–2 years", "3–4 years", "5–10 years", "10+ years"]) == "10+ years"
+    assert pick_option("0.5", ["Less than 1 year", "1-3 years", "More than 3 years"]) == "Less than 1 year"
+    assert pick_option("3.5", ["Yes", "No"]) is None
+
+
+def test_itar_and_clearance_count_as_no_sponsorship():
+    from pipeline.filters.sponsorship import check_jd_blocks_sponsorship as blocked
+    assert blocked("To conform to U.S. Government export regulations, including ITAR, you must be a U.S. citizen")
+    assert blocked("Candidates must be U.S. persons as defined in 22 CFR 120.62")
+    assert blocked("An active Top Secret clearance is required")
+    assert not blocked("We sponsor visas. Familiarity with export tooling is a plus.")

@@ -124,7 +124,11 @@ who referred them, anything not in the resume/details), answer UNKNOWN.
 experience and the resume doesn't mention it at all, answer the option that \
 means no / none, with basis "not in resume".
 - Years of experience: count from the resume's dates; full-time roles only \
-unless the question says otherwise.
+unless the question says otherwise. If the options are ranges, give the number \
+and it will be matched to a range.
+- Their primary area of expertise, the languages, frameworks or tools they use, \
+their seniority or type of role: these ARE in the resume — answer from its \
+skills section and most recent roles, with that line as the basis.
 - The answer must be copied exactly from the listed options; for "select all \
 that apply" give a comma-separated list of options; for a free-text box give \
 a short value (a number or a few words).

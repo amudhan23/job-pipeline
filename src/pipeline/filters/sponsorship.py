@@ -43,6 +43,15 @@ NO_SPONSORSHIP_PHRASES = [
     # Visa-specific blocks
     r"(?:not|no|don't|doesn't|do\s+not|does\s+not)\s+(?:offer|support|provide)\s+(?:(?:h-?1b|h1-?b|work)\s+)?visa",
     r"(?:h-?1b|h1-?b|visa)\s+(?:sponsorship\s+)?(?:is\s+)?not\s+(?:available|offered)",
+    # Export control / citizenship: ITAR work (SpaceX, defense, aerospace) is
+    # open only to U.S. persons, and clearances need citizenship
+    r"\bITAR\b",
+    r"\bu\.?s\.?\s+persons?\b",
+    r"must\s+be\s+(?:a\s+|an\s+)?(?:u\.?s\.?|united\s+states)\s+citizen",
+    r"(?:u\.?s\.?|united\s+states)\s+citizenship\s+(?:is\s+)?required",
+    r"(?:u\.?s\.?|united\s+states)\s+citizens?\s+only",
+    r"(?:active\s+)?(?:secret|top\s+secret|ts/sci|dod)\s+(?:security\s+)?clearance\s+(?:is\s+)?required",
+    r"(?:must|ability\s+to)\s+(?:be\s+able\s+to\s+)?obtain\s+(?:and\s+maintain\s+)?(?:a\s+)?(?:u\.?s\.?\s+)?(?:government\s+)?security\s+clearance",
 ]
 
 # Compile patterns once for performance

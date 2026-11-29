@@ -58,7 +58,7 @@ _RULES: list[tuple[str, str]] = [
     (r"background check|background screening", "background_check"),
     (r"\b(hybrid|on-?site|in-?office|in person)\b.*\b(comfortable|willing|able|open|ok)\b|"
      r"\b(comfortable|willing|able|open)\b.*\b(hybrid|on-?site|in-?office|in person)\b", "onsite_ok"),
-    (r"\b(previously|ever|formerly|in the past)\b.*\b(employed|worked)\b", "past_employers"),
+    (r"\b(previously|ever|formerly|in the past)\b.*\b(employed|worked)\b|employment history", "past_employers"),
     (r"^country\b|country of residence|country you live|\bcountry\b(?!.*citizen)", "country"),
     (r"veteran", "veteran"),
     (r"disabilit", "disability"),
@@ -76,7 +76,8 @@ _RULES: list[tuple[str, str]] = [
     (r"school|university|college|institution", "school"),
     (r"\b(state|province)\b.*\b(reside|live|located|based)\b|\b(reside|live)\b.*\b(state|province)\b|"
      r"^state\b|state of residence", "state"),
-    (r"location|city|where are you (based|located)|current address|address", "city"),
+    (r"location|city|where are you (based|located)|current address|address|"
+     r"where (do you|will you|would you) (intend|plan|expect|be)\w* to work|work(ing)? from", "city"),
 ]
 
 # Never auto-tick these — they're legal statements you should read yourself
@@ -255,7 +256,7 @@ def _derived(field: str, details: dict[str, str], text: str = "") -> Answer | No
 def _employer(text: str, field: str, details: dict[str, str], company: str) -> Answer | None:
     """"Are you a current <X> employee?" / "Have you previously worked for <X>?"
     Yes only if X (or this company) is in your saved employers."""
-    if not re.match(r"(are|have|do|did|were|is)\b", text):
+    if not re.match(r"(are|have|do|did|were|is)\b", text) and "employment history" not in text:
         return None                      # "Where are you currently employed?" wants a name
     raw = details.get(field, "").strip()
     if not raw:
@@ -289,6 +290,30 @@ _DECLINE_OPT = re.compile(r"decline|do not wish|don.t wish|prefer not|not to (an
 _NEGATED = re.compile(r"\b(not|never|haven.t|hasn.t|don.t|doesn.t|didn.t|am not|isn.t|wasn.t|weren.t)\b", re.I)
 
 
+_NUM = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)?\s*$", re.I)
+
+
+def _range_option(answer: str, opts: list[str]) -> str | None:
+    """A number against options that are ranges: "0–2 years", "3-4", "5 to 10",
+    "10+", "Less than 1", "More than 10"."""
+    m = _NUM.match(answer)
+    if not m:
+        return None
+    n = float(m.group(1))
+    for o in opts:
+        t = o.lower().replace("–", "-").replace("—", "-")
+        pair = re.search(r"(\d+(?:\.\d+)?)\s*(?:-|to)\s*(\d+(?:\.\d+)?)", t)
+        if pair and float(pair.group(1)) <= n <= float(pair.group(2)):
+            return o
+        plus = re.search(r"(\d+(?:\.\d+)?)\s*\+|(?:more|greater|over|above)\s+than\s+(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s+or\s+more", t)
+        if plus and n >= float(next(g for g in plus.groups() if g)):
+            return o
+        less = re.search(r"(?:less|fewer|under)\s+than\s+(\d+(?:\.\d+)?)|under\s+(\d+(?:\.\d+)?)", t)
+        if less and n < float(next(g for g in less.groups() if g)):
+            return o
+    return None
+
+
 def pick_option(answer: str, options: list[str]) -> str | None:
     """Choose the option that means `answer`. None if nothing fits safely."""
     opts = [o for o in options if o and o.strip() and not re.fullmatch(r"(select|choose)\b.*|-+|—.*", o.strip(), re.I)]
@@ -314,6 +339,9 @@ def pick_option(answer: str, options: list[str]) -> str | None:
         if a == "yes" and len(pos) == 1 and neg:
             return pos[0]
         return None
+    rng = _range_option(a, opts)                       # "3.5" → "3–4 years"
+    if rng:
+        return rng
     # The answer inside an option: the shortest such option is the closest
     # ("United States" → "United States +1", not "United States Minor
     # Outlying Islands +1", wherever they sit in the list)
