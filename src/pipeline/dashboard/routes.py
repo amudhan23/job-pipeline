@@ -72,7 +72,7 @@ def _fit(job: dict) -> dict | None:
 
 def job_card(job: dict, pdir: Path | None = None) -> dict:
     """What the pages need to know about a job."""
-    from pipeline.apply.filler import application_url
+    from pipeline.apply.filler import application_url, bot_may_submit
     from pipeline.filters.sponsorship import check_jd_blocks_sponsorship
     fit = _fit(job)
     card = {k: job.get(k) for k in (
@@ -85,6 +85,7 @@ def job_card(job: dict, pdir: Path | None = None) -> dict:
     card["ai_dealbreakers"] = (fit or {}).get("dealbreakers", [])
     card["jd_blocked"] = check_jd_blocks_sponsorship(job.get("description") or "")
     card["apply_supported"] = bool(application_url(job))
+    card["bot_submit"] = bot_may_submit(job)          # Ashby refuses the bot's browser on submit
     card["age_min"], card["age_basis"] = _age(job)
     from pipeline.odds import odds
     card["odds"] = odds({**job, "jd_blocked": card["jd_blocked"]}, years=_years())

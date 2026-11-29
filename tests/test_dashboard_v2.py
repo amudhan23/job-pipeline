@@ -429,3 +429,16 @@ def test_late_resume_replaces_one_the_site_only_lets_you_remove(tmp_path):
         body = page.inner_text("body")
         assert late.name in body and "resume.pdf" not in body
         browser.close()
+
+
+def test_ashby_jobs_are_prepared_not_submitted_by_the_bot(server, monkeypatch):
+    base, tracker, _ = server
+    from pipeline.apply import filler
+    from pipeline.apply.filler import bot_may_submit
+    monkeypatch.setattr(filler, "NO_BOT_SUBMIT", {"ashby"})
+    assert not bot_may_submit({"platform": "ashby"}) and bot_may_submit({"platform": "greenhouse"})
+    feed = get(f"{base}/api/feed?window=all")["jobs"]
+    by_platform = {j["platform"]: j for j in feed}
+    if "ashby" in by_platform:
+        assert by_platform["ashby"]["bot_submit"] is False
+    assert all(j["bot_submit"] for j in feed if j["platform"] == "greenhouse")

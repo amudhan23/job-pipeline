@@ -768,6 +768,15 @@ _ERROR_TEXT = re.compile(
 # to submit from your own browser.
 _BOT_BLOCK = re.compile(r"flagged as (possible )?spam|suspicious (activity|traffic)|automated (traffic|requests?|browser)|"
                         r"unusual (activity|traffic)|we couldn.t submit your application", re.I)
+# Sites that refuse a submit from an automated browser (Ashby flags it as spam,
+# or puts up a CAPTCHA). The bot prepares everything; you press Submit in your own browser.
+NO_BOT_SUBMIT = {"ashby"}
+
+
+def bot_may_submit(job: dict[str, Any]) -> bool:
+    return (job.get("platform") or "") not in NO_BOT_SUBMIT
+
+
 BOT_BLOCK_NOTE = ("the site refused the submit as possible spam — it blocks automated browsers. Open the "
                   "posting in your own browser and use Finish it yourself (every answer has a Copy button, "
                   "the tailored resume is in the application folder)")
@@ -1185,10 +1194,13 @@ def practice_apply(job: dict[str, Any], details: dict[str, str], resume_path: Pa
                 # The company may host its own careers site and send the board
                 # page there (Stripe): the embed form still works if the job is open
                 embed = embed_url(job)
-                if embed and board_says_open(job) is not False:
-                    response = page.goto(embed, wait_until="domcontentloaded", timeout=45000)
-                    if response is not None and response.status < 400 and not _redirected_away(embed, page.url):
-                        report.url = target = embed
+                if embed and board_says_open(job):           # the board API confirms it's open
+                    try:
+                        response = page.goto(embed, wait_until="domcontentloaded", timeout=45000)
+                        if response is not None and response.status < 400 and not _redirected_away(embed, page.url):
+                            report.url = target = embed
+                    except PWError:
+                        pass
                 if target != embed:
                     report.closed = True
                     report.error = "job closed — the site sends you back to its job list (feeds can lag)"

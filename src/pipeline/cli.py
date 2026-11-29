@@ -901,9 +901,17 @@ def apply(job_id: tuple[str, ...], top: int, min_score: float, headed: bool, sub
         folder = out_root / _re.sub(r"[^A-Za-z0-9_.-]", "_", job["id"])
         shown = {"done": False}
 
+        # This site refuses submits from the bot's browser: prepare only, you submit
+        from pipeline.apply.filler import bot_may_submit
+        own_browser = not bot_may_submit(job)
+        if own_browser and (submit or handoff):
+            console.print("  [yellow]this site refuses submits from an automated browser — preparing the form "
+                          "and your answers; submit it from your own browser (Needs you → Finish it yourself)[/yellow]")
+        job_handoff = handoff and not own_browser
+        job_submit = submit and not own_browser
         # 1. AI fit check: a dealbreaker in the JD → skip, and don't offer it again
         # (not for a handoff: you picked this job, and you're waiting for the browser)
-        if use_fit and not handoff:
+        if use_fit and not job_handoff:
             from pipeline.ai.fitcheck import ensure_checked
             fit = ensure_checked(job, tracker, details, resume_text)
             if fit and fit["verdict"] == "skip":
@@ -921,7 +929,7 @@ def apply(job_id: tuple[str, ...], top: int, min_score: float, headed: bool, sub
         # saved resume and the tailored one is written meanwhile and swapped in.
         upload = resume
         late_resume = None
-        if use_tailor and handoff:
+        if use_tailor and job_handoff:
             import threading
             from pipeline.resume.tailor import tailored_resume
             box: dict = {}
@@ -958,11 +966,14 @@ def apply(job_id: tuple[str, ...], top: int, min_score: float, headed: bool, sub
         def on_filled(report, job=job, shown=shown) -> bool:
             show(report, job)
             shown["done"] = True
-            if handoff:
+            if job_handoff:
                 console.print("  [bold yellow]→ Your turn: finish the form in the browser and press Submit "
                               "there. I'll watch for the confirmation and save your new answers.[/bold yellow]")
                 return False
-            if not submit:
+            if own_browser:
+                report.bot_blocked = True
+                return False
+            if not job_submit:
                 return False
             if report.ready_to_submit:
                 if yes and report.ai_written and not trust_ai:
@@ -1008,9 +1019,9 @@ def apply(job_id: tuple[str, ...], top: int, min_score: float, headed: bool, sub
                 if tg.configured():
                     return tg.ask(f"🔐 {msg}\nReply with the code within 10 minutes.", 600)
                 return None
-        report = practice_apply(job, details, upload, folder, headless=not headed, saved=saved,
+        report = practice_apply(job, details, upload, folder, headless=not headed or own_browser, saved=saved,
                                 on_filled=on_filled, ask_human=ask_human, writer=writer,
-                                handoff_s=handoff_minutes * 60 if handoff else None, get_code=get_code,
+                                handoff_s=handoff_minutes * 60 if job_handoff else None, get_code=get_code,
                                 late_resume=late_resume, say=lambda m: console.print(f"  {m}"))
         if report.captured:
             # Your answers to the questions the bot didn't know — kept for this company
@@ -1052,8 +1063,10 @@ def apply(job_id: tuple[str, ...], top: int, min_score: float, headed: bool, sub
                 except Exception:
                     pass
         else:
-            verdict = "[green]ready to submit[/green]" if report.ready_to_submit \
-                else "[yellow]not ready — see above[/yellow]"
+            verdict = ("[green]prepared — submit it from your own browser (Needs you → Finish it yourself)[/green]"
+                       if own_browser and report.ready_to_submit else
+                       "[green]ready to submit[/green]" if report.ready_to_submit
+                       else "[yellow]not ready — see above[/yellow]")
             console.print(f"  {verdict} · screenshot: {report.screenshot}\n")
             if notify_ready and report.ready_to_submit and tg.configured():
                 try:

@@ -248,7 +248,8 @@ function renderRows(fresh = new Set()) {
       <td class="hide-sm">${j.sponsorship && j.sponsorship !== "unknown" ? `<span class="tag plain" title="${j.h1b_filings_count || 0} H-1B filings">${esc(j.sponsorship)}</span>` : ""}</td>
       <td class="actions">${j.apply_supported ? `
         <button data-act="fill" title="Fill the form in the background; nothing is sent">Fill form</button>
-        <button data-act="handoff" ${canOpenBrowser ? "title='Opens a browser with the form filled; you press Submit'" : "disabled title='Needs the dashboard running on your computer'"}>Open and finish</button>` :
+        ${j.bot_submit === false ? `<button data-act="fill" title="This site refuses submits from an automated browser: the bot fills the form, writes the resume and gives you every answer to paste; you submit in your own browser">Prepare for me</button>` :
+        `<button data-act="handoff" ${canOpenBrowser ? "title='Opens a browser with the form filled; you press Submit'" : "disabled title='Needs the dashboard running on your computer'"}>Open and finish</button>`}` :
         `<a class="btn" href="${esc(j.url)}" target="_blank" rel="noopener">Open posting</a>`}
         <button data-act="resume" class="quiet" title="The resume made for this job">Resume</button>
         <button data-act="applied" class="quiet" title="I applied to this">Applied</button>
